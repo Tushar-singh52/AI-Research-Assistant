@@ -1,0 +1,21 @@
+{
+  "paper_ids": [
+    "ce5c386f"
+  ],
+  "dense": {
+    "mode": "dense",
+    "top_k": 5,
+    "num_queries": 5,
+    "hit_rate_at_k": 1.0,
+    "mrr_at_k": 0.7333,
+    "avg_latency_ms": 2.78
+  },
+  "hybrid": {
+    "mode": "hybrid",
+    "top_k": 5,
+    "num_queries": 5,
+    "hit_rate_at_k": 1.0,
+    "mrr_at_k": 1.0,
+    "avg_latency_ms": 4.34
+  }
+}

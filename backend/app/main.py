@@ -3,6 +3,9 @@ AI Research Paper Assistant — FastAPI application entrypoint.
 """
 from __future__ import annotations
 
+from contextlib import asynccontextmanager
+import os
+
 from fastapi import FastAPI, Request
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -10,15 +13,35 @@ from fastapi.responses import JSONResponse
 from app.core.config import get_settings
 from app.core.logging_config import get_logger, setup_logging
 from app.routers import chat, citation, papers, summary
+from app.services import paper_registry, rag_service, vector_store
 
 setup_logging()
 logger = get_logger(__name__)
 settings = get_settings()
 
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    """Ingest any unindexed PDFs in UPLOAD_DIR on startup."""
+    if os.path.isdir(settings.UPLOAD_DIR):
+        for entry in sorted(os.listdir(settings.UPLOAD_DIR)):
+            if entry.lower().endswith(".pdf"):
+                full_path = os.path.join(settings.UPLOAD_DIR, entry)
+                if os.path.isfile(full_path):
+                    existing = paper_registry.get_by_filename(entry)
+                    if existing and vector_store.load_index(existing.paper_id) is not None:
+                        logger.info("Loaded persisted paper from SQLite: %s (%s)", entry, existing.paper_id)
+                        continue
+                    logger.info("Auto-ingesting existing upload on startup: %s", entry)
+                    rag_service.ingest_paper(full_path, entry)
+    yield
+
+
 app = FastAPI(
     title=settings.APP_NAME,
     description="RAG-powered assistant for chatting with, summarizing, and comparing research papers.",
     version="1.0.0",
+    lifespan=lifespan,
 )
 
 app.add_middleware(

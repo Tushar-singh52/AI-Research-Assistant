@@ -57,6 +57,8 @@ class ChatResponse(BaseModel):
     sources: list[SourceChunk]
     conversation_id: str
     used_papers: list[str]
+    workflow: Optional[str] = None
+    retrieval_ms: Optional[float] = None
 
 
 class SummaryRequest(BaseModel):

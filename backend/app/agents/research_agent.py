@@ -84,7 +84,7 @@ def decide(query: str, requested_paper_ids: list[str] | None = None) -> AgentDec
         return AgentDecision(WorkflowType.LITERATURE_REVIEW, paper_ids=ids,
                               reasoning="Query explicitly asks for a literature review.")
 
-    if any(t in q for t in _COMPARE_TRIGGERS) or _mentions_multiple_papers(q):
+    if any(t in q for t in _COMPARE_TRIGGERS) or _mentions_multiple_papers(query):
         ids = requested_paper_ids or paper_registry.all_ready_ids()
         return AgentDecision(WorkflowType.COMPARE, paper_ids=ids,
                               reasoning="Query compares multiple papers/concepts.")

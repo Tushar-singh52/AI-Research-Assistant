@@ -10,3 +10,4 @@ __pycache__/
 backend/.env
 backend/app/data/uploads/*
 backend/app/data/vector_store/*
+*.db

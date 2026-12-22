@@ -1,149 +1,130 @@
 # AI Research Paper Assistant
 
-An enterprise-grade RAG application for chatting with, summarizing, and
-comparing research papers — every answer grounded in and traceable back to
-the source PDF's page number.
+A full-stack, grounded RAG (Retrieval-Augmented Generation) application for chatting with, summarizing, and comparing research papers — with **hybrid search (BM25 + dense embeddings + Reciprocal Rank Fusion)**, **SQLite persistence**, **multi-turn conversation memory**, and **page-level citation traceability**.
 
-```
-                User
-                  │
-                  ▼
-          React / Next.js Frontend  (Tailwind, TypeScript)
-                  │  REST (JSON)
-                  ▼
-            FastAPI Backend
-                  │
-      ┌───────────┴───────────┐
-      ▼                       ▼
-PDF Processing          AI Research Agent
-(PyMuPDF)               (intent → workflow routing)
-      │                       │
-      ▼                       ▼
-Text Chunking            Prompt Templates
-(page-aware,             (12 grounded, anti-
-recursive splitter)       hallucination templates)
-      │                       │
-      ▼                       ▼
-Embedding Model  ──────▶ FAISS Vector Database ◀──────  Retriever (top-k)
-(sentence-transformers,        │
- local, free)                  ▼
-                          Ollama (llama3.2, local)
-                          — or OpenAI / Gemini if configured
-                                │
-                                ▼
-                      Response + Page-Level Citations
+Runs **100% free and locally** using Ollama (`llama3.2`) and CPU-only local embeddings (`LocalHashingEmbeddings`), with optional support for OpenAI and Google Gemini.
+
+---
+
+## System Architecture
+
+```mermaid
+flowchart LR
+    U[User] --> FE["Next.js 14 Frontend<br/>(TypeScript, Tailwind)"]
+    FE -->|REST JSON| API["FastAPI Backend<br/>(app/main.py)"]
+
+    API --> ING["Ingestion Pipeline<br/>PyMuPDF -> Page-Aware Chunker"]
+    ING --> DB[("SQLite Registry<br/>papers.db")]
+    ING --> VS[("NumPy Vector Store<br/>vectors.npz + docs.json")]
+
+    API --> AG["Research Agent<br/>(Intent Router + Multi-Turn Memory)"]
+    AG --> RET["Hybrid Retriever<br/>Dense Cosine + BM25 + RRF + Phrase Boost"]
+    VS <--> RET
+
+    RET --> PROMPT["Grounded Prompt Templates<br/>(Anti-Hallucination Rules)"]
+    PROMPT --> LLM["LLM Service<br/>Ollama (llama3.2) | OpenAI | Gemini"]
+    LLM --> RES["Answer + Page-Level Citations + Latency"]
 ```
 
-## What this is
+---
 
-| Layer | Tech | Status |
+## Tech Stack & Engineering Highlights
+
+| Layer | Technology | Details |
 |---|---|---|
-| Frontend | Next.js 14, TypeScript, Tailwind | ✅ Built |
-| Backend API | FastAPI, Python | ✅ Built |
-| RAG pipeline | PyMuPDF → LangChain splitter → FAISS | ✅ Built |
-| Embeddings | sentence-transformers (local, free, CPU) | ✅ Built — default |
-| LLM | Ollama / llama3.2 (local, free) — OpenAI/Gemini optional | ✅ Built — free by default |
-| Agent | Rule-based intent router | ✅ Built (LangGraph upgrade path documented) |
-| Deployment | Docker Compose (incl. Ollama), Vercel + Render/AWS guide | ✅ Built |
-| Database | In-memory registry | ⚠️ Swappable stub — see "Roadmap" |
-| Advanced features (knowledge graph, flashcards, OCR, etc.) | — | 🔜 Not built |
+| **Frontend** | Next.js 14, React, TypeScript, Tailwind CSS | Paper Library, Multi-turn Chat, 12 Summary Modes, Comparison Table, Citations |
+| **Backend API** | FastAPI, Pydantic v2, Uvicorn | Modular routers (`papers`, `chat`, `summary`, `citation`), startup auto-ingestion |
+| **Persistence** | SQLite (`app/data/papers.db`) | Thread-safe metadata persistence across restarts |
+| **PDF & Chunking** | PyMuPDF (`fitz`) + Recursive Splitter | Page-aware splitting preserving exact 1-indexed page numbers |
+| **Retrieval** | Hybrid Search (Dense + BM25 + RRF) | Combines 768-dim feature-hashed/Gemini vectors, BM25 lexical scoring, RRF, and exact-phrase boost |
+| **LLM Providers** | Ollama (`llama3.2`, default), OpenAI, Gemini | Configurable via `.env`; zero API cost in default local mode |
+| **Testing & Eval** | `unittest` + `eval/run_eval.py` | Automated unit/API tests + repeatable retrieval quality & latency benchmark |
 
-## Quick start (100% free — no API key needed)
+---
 
-Runs entirely on your machine: Ollama serves the LLM, a local
-sentence-transformers model handles embeddings. Nothing costs money.
+## Retrieval Benchmark
 
+Measured on `Paizy_Concept.pdf` (`top_k = 5`, 5 benchmark queries) via `backend/eval/run_eval.py`:
+
+| Retrieval Mode | Hit Rate @ 5 | MRR @ 5 | Avg Retrieval Latency |
+|---|---|---|---|
+| Dense-only | 1.00 | 0.7333 | 2.78 ms |
+| **Hybrid (BM25 + Dense + RRF)** | **1.00** | **1.0000** | **4.34 ms** |
+
+---
+
+## Quick Start (100% Free & Local)
+
+### 1. Prerequisites
+- Python 3.10+
+- Node.js 18+
+- [Ollama](https://ollama.com) with `llama3.2` pulled:
+  ```bash
+  ollama pull llama3.2
+  ```
+
+### 2. Backend
 ```bash
-git clone <this-repo>
-cd ai-research-assistant
-
-# One-time: install Ollama (https://ollama.com) and pull a model
-ollama pull llama3.2
-
-# Backend
 cd backend
-cp .env.example .env        # defaults already point at Ollama — no editing needed
-python -m venv venv && source venv/bin/activate
+python -m venv venv
+# Windows: venv\Scripts\activate
+# macOS/Linux: source venv/bin/activate
 pip install -r requirements.txt
-uvicorn app.main:app --reload &
+uvicorn app.main:app --reload
+```
+Any PDFs placed in `backend/app/data/uploads/` are automatically ingested on startup and persisted in SQLite.
 
-# Frontend (new terminal)
-cd ../frontend
+### 3. Frontend
+```bash
+cd frontend
 cp .env.local.example .env.local
 npm install
 npm run dev
 ```
 
-Open `http://localhost:3000`. Full API docs at `http://localhost:8000/docs`.
+Open **http://localhost:3000** (API docs at **http://localhost:8000/docs**).
 
-Or, one command with Docker (spins up Ollama + backend + frontend together):
+**Prefer a hosted LLM?** Set `LLM_PROVIDER=gemini` (with `GEMINI_API_KEY`) or `LLM_PROVIDER=openai` (with `OPENAI_API_KEY`) in `backend/.env`.
 
+---
+
+## Running Tests & Benchmarks
+
+From `backend/`:
 ```bash
-docker compose up --build
-# then, one-time, pull the model into the Ollama container:
-docker exec -it $(docker ps -qf "ancestor=ollama/ollama") ollama pull llama3.2
+# Unit & API integration tests (mocked LLM)
+python -m unittest discover -s tests -v
+
+# Retrieval benchmark (Dense vs Hybrid BM25+RRF)
+python -m eval.run_eval
 ```
 
-**Prefer a hosted model?** Set `LLM_PROVIDER=openai` or `gemini` in
-`backend/.env` and add the matching API key — both remain fully supported,
-Ollama is just the free default.
+---
 
-See **[DEPLOYMENT.md](./DEPLOYMENT.md)** for cloud deployment (Vercel + Render/AWS).
-
-## Project structure
+## Project Structure
 
 ```
-ai-research-assistant/
-├── backend/           # FastAPI + RAG pipeline — see backend/README.md
-├── frontend/          # Next.js dashboard — see frontend/README.md
+AI-Research-Assistant/
+├── backend/
+│   ├── app/
+│   │   ├── agents/          # Intent routing (chat / summary / compare / citation)
+│   │   ├── core/            # Config & logging
+│   │   ├── models/          # Pydantic schemas
+│   │   ├── prompts/         # Grounded prompt templates
+│   │   ├── routers/         # FastAPI endpoints (papers, chat, summary, citation)
+│   │   └── services/        # PDF parser, chunker, hybrid vector store, SQLite registry, LLM
+│   ├── eval/                # Retrieval benchmark (run_eval.py + results.json)
+│   ├── tests/               # Unit & integration test suite
+│   └── requirements.txt
+├── frontend/
+│   ├── app/                 # Next.js App Router pages & styles
+│   ├── components/          # Library, Chat, Summary, Comparison, Upload, Sources UI
+│   └── lib/                 # Typed API client & interfaces
 ├── docker-compose.yml
 ├── DEPLOYMENT.md
-└── README.md          # you are here
+└── README.md
 ```
-
-## Core features
-
-- **Upload & ingest** PDFs → text extraction → chunking → embeddings → FAISS index
-- **Grounded chat** — every answer is generated only from retrieved context; the
-  model is instructed to say "not covered" rather than guess
-- **12 prompt-engineered summary modes**: executive/detailed summary, contributions,
-  methodology, dataset, results, limitations, future work, novelty, practical
-  applications, ELI10, viva prep, interview questions, quiz
-- **Multi-paper comparison** — generates a markdown table across papers on
-  dataset / architecture / accuracy / novelty / limitations / future work
-- **Page-level citations** — every retrieved chunk carries its source page number,
-  shown in the UI as an "index tab" so any claim can be traced back to the PDF
-- **Citation generator** — APA / IEEE / MLA / BibTeX
-- **AI research agent** — routes a natural-language query to the right workflow
-  (chat vs. summary vs. comparison) without the user picking manually
-
-## Prompt engineering approach
-
-All prompts (`backend/app/prompts/templates.py`) share one grounding rule:
-answer only from the provided context, and explicitly say when the context is
-insufficient. This is the main lever this system uses to reduce hallucination,
-combined with returning the exact source passages alongside every answer so a
-user can verify a claim in one click.
-
-## Roadmap / honest scope notes
-
-This was built in two phases and is a strong reference implementation, not a
-finished enterprise product. What's genuinely deferred, in priority order:
-
-1. **Persistent storage** — swap the in-memory `paper_registry.py` for Postgres,
-   and FAISS-on-disk for a managed vector DB (Pinecone/pgvector) if you need
-   uploads to survive redeploys.
-2. **LangGraph agent** — `research_agent.py`'s `decide()` function is a clean
-   rule-based router today; it's built as the exact seam to swap in a LangGraph
-   `StateGraph` with an LLM router node and tool-calling.
-3. **OCR fallback** for scanned PDFs (currently raises a clear error instead).
-4. **Advanced features** not yet built: knowledge graph, flashcards, timeline
-   of research, semantic bookmarks, conversation memory persisted across
-   sessions, inline PDF viewer with highlighted source paragraphs.
-5. **Testing, CI/CD, demo video script, and formal project report** — none of
-   these exist yet; happy to generate any of them next.
 
 ## License
 
-MIT — see individual `backend/` and `frontend/` folders; add a `LICENSE` file
-before publishing if you need one committed to the repo.
+MIT
